@@ -7,6 +7,7 @@
 
 # testing
 /coverage
+/data/contact-submissions.jsonl
 
 # production
 /build

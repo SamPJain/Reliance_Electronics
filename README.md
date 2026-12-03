@@ -1,4 +1,30 @@
-# Getting Started with Create React App
+# Reliance Electronics
+
+## Run the app and contact API
+
+Start the contact API in one terminal:
+
+```sh
+npm run server
+```
+
+Start the React app in another terminal:
+
+```sh
+npm start
+```
+
+The contact form posts JSON to `POST /api/contact`. During local development,
+Create React App proxies that request to `http://localhost:5000`. Accepted
+submissions are appended to `data/contact-submissions.jsonl`, which is ignored
+by Git. Set the `PORT` environment variable to change the API port.
+
+For deployment, serve the frontend and API behind the same origin, routing
+`/api/contact` to this Node server. The local JSONL file is suitable for
+development; production deployments should use managed storage and appropriate
+access controls for customer contact data.
+
+## Create React App
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
 
