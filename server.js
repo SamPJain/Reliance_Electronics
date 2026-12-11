@@ -1,4 +1,3 @@
-
 require("dotenv").config({
   path: require("path").join(__dirname, ".env"),
 });
@@ -14,9 +13,9 @@ const app = express();
 
 app.disable("x-powered-by");
 
-// ======================================================
+// ==========================================
 // 1. ENVIRONMENT DIAGNOSTICS
-// ======================================================
+// ==========================================
 
 console.log("========================================");
 console.log("RELIANCE ELECTRONICS - STARTUP");
@@ -24,8 +23,8 @@ console.log("========================================");
 
 console.log("Node version:", process.version);
 console.log("NODE_ENV:", process.env.NODE_ENV || "development");
-console.log("PORT:", process.env.PORT || 5001);
 console.log("Working directory:", process.cwd());
+console.log("PORT:", process.env.PORT || 5001);
 
 const requiredVariables = [
   "ADMIN_PASSWORD",
@@ -52,7 +51,7 @@ console.log("DB_PORT:", process.env.DB_PORT || 3306);
 
 console.log("===== OPTIONAL ENVIRONMENT VARIABLES =====");
 
-[
+const optionalVariables = [
   "SMTP_HOST",
   "SMTP_PORT",
   "SMTP_USER",
@@ -61,17 +60,21 @@ console.log("===== OPTIONAL ENVIRONMENT VARIABLES =====");
   "OPENAI_API_KEY",
   "OPENAI_MODEL",
   "SEED_PRODUCTS",
-].forEach((key) => {
+];
+
+optionalVariables.forEach((key) => {
   console.log(
-    `${key}: ${process.env[key] ? "CONFIGURED" : "NOT CONFIGURED"}`
+    `${key}: ${
+      process.env[key] ? "CONFIGURED" : "NOT CONFIGURED"
+    }`
   );
 });
 
 console.log("========================================");
 
-// ======================================================
-// 2. ADMIN PASSWORD VALIDATION
-// ======================================================
+// ==========================================
+// 2. ENVIRONMENT VALIDATION
+// ==========================================
 
 const secret = process.env.ADMIN_PASSWORD || "";
 
@@ -79,11 +82,6 @@ if (!secret.trim()) {
   console.error(
     "[CONFIG ERROR] ADMIN_PASSWORD is missing from the runtime environment."
   );
-
-  console.error(
-    "Add ADMIN_PASSWORD to your hosting platform's production secrets."
-  );
-
   process.exit(1);
 }
 
@@ -91,58 +89,60 @@ if (secret.length < 16) {
   console.error(
     "[CONFIG ERROR] ADMIN_PASSWORD must contain at least 16 characters."
   );
-
   process.exit(1);
 }
 
-console.log("[CONFIG] Admin password validation successful.");
+console.log("[CONFIG] Admin password validated.");
 
-const missingDatabaseVariables = [
-  "DB_HOST",
-  "DB_USER",
-  "DB_PASSWORD",
-  "DB_NAME",
-].filter((key) => !process.env[key]);
+const missingVariables = requiredVariables.filter(
+  (key) => !process.env[key]
+);
 
-if (missingDatabaseVariables.length > 0) {
+if (missingVariables.length > 0) {
   console.error(
-    "[CONFIG ERROR] Missing database variables:",
-    missingDatabaseVariables.join(", ")
+    "[CONFIG ERROR] Missing environment variables:",
+    missingVariables.join(", ")
   );
-
   process.exit(1);
 }
 
-// ======================================================
-// 3. MYSQL DATABASE CONNECTION
-// ======================================================
+const databasePort = Number(process.env.DB_PORT || 3306);
 
-const isProduction = process.env.NODE_ENV === "production";
+if (
+  !Number.isInteger(databasePort) ||
+  databasePort < 1 ||
+  databasePort > 65535
+) {
+  console.error("[CONFIG ERROR] Invalid DB_PORT.");
+  process.exit(1);
+}
 
 // ==========================================
-// MYSQL CONNECTION
+// 3. MYSQL CONNECTION
 // ==========================================
 
 const dbConfig = {
   host: process.env.DB_HOST,
-  port: Number(process.env.DB_PORT || 3306),
+  port: databasePort,
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
+
   connectionLimit: 5,
   waitForConnections: true,
   queueLimit: 0,
   connectTimeout: 15000,
   enableKeepAlive: true,
+  keepAliveInitialDelay: 0,
 };
 
 const db = mysql.createPool(dbConfig);
 
 console.log("[DATABASE] Connection pool created.");
 
-// ======================================================
+// ==========================================
 // 4. EXPRESS MIDDLEWARE
-// ======================================================
+// ==========================================
 
 app.use(express.json({ limit: "64kb" }));
 
@@ -157,11 +157,13 @@ app.use(
 );
 
 const wrap = (fn) => (req, res, next) =>
-  Promise.resolve(fn(req, res)).catch(next);
+  Promise.resolve()
+    .then(() => fn(req, res, next))
+    .catch(next);
 
-// ======================================================
+// ==========================================
 // 5. HEALTH CHECK
-// ======================================================
+// ==========================================
 
 app.get("/api/health", async (req, res) => {
   try {
@@ -175,7 +177,7 @@ app.get("/api/health", async (req, res) => {
   } catch (error) {
     console.error(
       "[HEALTH CHECK]",
-      error.code || "DATABASE_ERROR"
+      error.code || error.name
     );
 
     res.status(503).json({
@@ -186,9 +188,9 @@ app.get("/api/health", async (req, res) => {
   }
 });
 
-// ======================================================
-// 6. ADMIN SESSION MANAGEMENT
-// ======================================================
+// ==========================================
+// 6. ADMIN AUTHENTICATION
+// ==========================================
 
 const sessions = new Map();
 
@@ -206,9 +208,9 @@ function auth(req, res, next) {
   next();
 }
 
-// ======================================================
+// ==========================================
 // 7. UTILITY FUNCTIONS
-// ======================================================
+// ==========================================
 
 const text = (value, maxLength = 500) =>
   typeof value === "string"
@@ -222,7 +224,6 @@ const catalog = async () => {
 
   return rows.map((row) => ({
     ...row,
-
     features:
       typeof row.features === "string"
         ? JSON.parse(row.features)
@@ -230,9 +231,9 @@ const catalog = async () => {
   }));
 };
 
-// ======================================================
-// 8. PUBLIC PRODUCT API
-// ======================================================
+// ==========================================
+// 8. PUBLIC PRODUCTS API
+// ==========================================
 
 app.get(
   "/api/products",
@@ -241,9 +242,9 @@ app.get(
   })
 );
 
-// ======================================================
+// ==========================================
 // 9. ADMIN LOGIN
-// ======================================================
+// ==========================================
 
 app.post(
   "/api/admin/login",
@@ -285,17 +286,22 @@ app.post(
       }
     }
 
-    const token = crypto.randomBytes(32).toString("hex");
+    const token = crypto
+      .randomBytes(32)
+      .toString("hex");
 
-    sessions.set(token, Date.now() + 3600000);
+    sessions.set(
+      token,
+      Date.now() + 3600000
+    );
 
     res.json({ token });
   }
 );
 
-// ======================================================
+// ==========================================
 // 10. ADMIN LOGOUT
-// ======================================================
+// ==========================================
 
 app.post("/api/admin/logout", auth, (req, res) => {
   sessions.delete(
@@ -305,9 +311,9 @@ app.post("/api/admin/logout", auth, (req, res) => {
   res.json({ ok: true });
 });
 
-// ======================================================
+// ==========================================
 // 11. GET ALL ENQUIRIES
-// ======================================================
+// ==========================================
 
 app.get(
   "/api/admin/enquiries",
@@ -323,9 +329,9 @@ app.get(
   })
 );
 
-// ======================================================
+// ==========================================
 // 12. UPDATE ENQUIRY STATUS
-// ======================================================
+// ==========================================
 
 app.patch(
   "/api/admin/enquiries/:id",
@@ -340,7 +346,7 @@ app.patch(
       "Closed",
     ];
 
-    if (!allowedStatuses.includes(req.body.status)) {
+    if (!allowedStatuses.includes(req.body?.status)) {
       return res.status(400).json({
         message: "Invalid status",
       });
@@ -348,18 +354,21 @@ app.patch(
 
     await db.execute(
       "UPDATE enquiries SET status=? WHERE id=?",
-      [req.body.status, req.params.id]
+      [
+        req.body.status,
+        req.params.id,
+      ]
     );
 
     res.json({ ok: true });
   })
 );
 
-// ======================================================
+// ==========================================
 // 13. PRODUCT VALIDATION
-// ======================================================
+// ==========================================
 
-function product(body) {
+function product(body = {}) {
   const slug = text(body.slug, 100);
   const name = text(body.name, 200);
   const category = text(body.category, 100);
@@ -369,7 +378,10 @@ function product(body) {
     !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) ||
     !name ||
     !category ||
-    (image && !/^\/catalog\/[a-zA-Z0-9._-]+$/.test(image))
+    (
+      image &&
+      !/^\/catalog\/[a-zA-Z0-9._-]+$/.test(image)
+    )
   ) {
     throw Object.assign(
       new Error("Invalid product fields or image path"),
@@ -396,9 +408,9 @@ function product(body) {
   ];
 }
 
-// ======================================================
+// ==========================================
 // 14. CREATE PRODUCT
-// ======================================================
+// ==========================================
 
 app.post(
   "/api/admin/products",
@@ -408,7 +420,15 @@ app.post(
   wrap(async (req, res) => {
     await db.execute(
       `INSERT INTO products
-      (slug, name, category, short, description, features, image)
+      (
+        slug,
+        name,
+        category,
+        short,
+        description,
+        features,
+        image
+      )
       VALUES (?, ?, ?, ?, ?, ?, ?)`,
 
       product(req.body)
@@ -418,9 +438,9 @@ app.post(
   })
 );
 
-// ======================================================
+// ==========================================
 // 15. UPDATE PRODUCT
-// ======================================================
+// ==========================================
 
 app.put(
   "/api/admin/products/:id",
@@ -430,20 +450,29 @@ app.put(
   wrap(async (req, res) => {
     await db.execute(
       `UPDATE products
-      SET slug=?, name=?, category=?, short=?,
-          description=?, features=?, image=?
+      SET
+        slug=?,
+        name=?,
+        category=?,
+        short=?,
+        description=?,
+        features=?,
+        image=?
       WHERE id=?`,
 
-      [...product(req.body), req.params.id]
+      [
+        ...product(req.body),
+        req.params.id,
+      ]
     );
 
     res.json({ ok: true });
   })
 );
 
-// ======================================================
+// ==========================================
 // 16. DELETE PRODUCT
-// ======================================================
+// ==========================================
 
 app.delete(
   "/api/admin/products/:id",
@@ -460,9 +489,9 @@ app.delete(
   })
 );
 
-// ======================================================
-// 17. CONTACT FORM AND RFQ ENQUIRIES
-// ======================================================
+// ==========================================
+// 17. CONTACT FORM AND RFQ
+// ==========================================
 
 app.post(
   "/api/contact",
@@ -473,7 +502,7 @@ app.post(
   }),
 
   wrap(async (req, res) => {
-    const body = req.body;
+    const body = req.body || {};
 
     const name = text(body.name, 150);
     const email = text(body.email, 254);
@@ -493,7 +522,10 @@ app.post(
 
     const items = [];
 
-    if (Array.isArray(body.items) && body.items.length) {
+    if (
+      Array.isArray(body.items) &&
+      body.items.length
+    ) {
       if (body.items.length > 50) {
         return res.status(400).json({
           message: "Too many items",
@@ -534,7 +566,14 @@ app.post(
 
     const [result] = await db.execute(
       `INSERT INTO enquiries
-      (name, email, company, subject, message, items)
+      (
+        name,
+        email,
+        company,
+        subject,
+        message,
+        items
+      )
       VALUES (?, ?, ?, ?, ?, ?)`,
 
       [
@@ -554,7 +593,7 @@ app.post(
 
     let notification = "not_configured";
 
-    // Send email notification if SMTP is configured.
+    // Send email if SMTP is configured.
 
     if (
       process.env.SMTP_HOST &&
@@ -618,7 +657,7 @@ ${JSON.stringify(items, null, 2)}
         console.error(
           "[EMAIL] Notification failed:",
           result.insertId,
-          error.code || "SMTP_ERROR"
+          error.code || error.name
         );
       }
     }
@@ -626,7 +665,10 @@ ${JSON.stringify(items, null, 2)}
     await db.execute(
       "UPDATE enquiries SET notification=? WHERE id=?",
 
-      [notification, result.insertId]
+      [
+        notification,
+        result.insertId,
+      ]
     );
 
     res.status(201).json({
@@ -636,9 +678,9 @@ ${JSON.stringify(items, null, 2)}
   })
 );
 
-// ======================================================
-// 18. AI CHATBOT AND PRODUCT RECOMMENDATIONS
-// ======================================================
+// ==========================================
+// 18. AI CHATBOT AND RECOMMENDATIONS
+// ==========================================
 
 app.post(
   "/api/chat",
@@ -649,7 +691,10 @@ app.post(
   }),
 
   wrap(async (req, res) => {
-    const question = text(req.body.question, 500);
+    const question = text(
+      req.body?.question,
+      500
+    );
 
     if (!question) {
       return res.status(400).json({
@@ -667,10 +712,11 @@ app.post(
         p,
 
         score: words.filter((word) =>
-          JSON.stringify(p).toLowerCase().includes(word)
+          JSON.stringify(p)
+            .toLowerCase()
+            .includes(word)
         ).length,
       }))
-
       .sort((a, b) => b.score - a.score);
 
     const suggestions = ranked
@@ -751,7 +797,7 @@ app.post(
         }
       } catch (error) {
         console.error(
-          "[AI] AI service unavailable:",
+          "[AI] Service unavailable:",
           error.name
         );
       }
@@ -764,9 +810,9 @@ app.post(
   })
 );
 
-// ======================================================
+// ==========================================
 // 19. UNKNOWN API ROUTES
-// ======================================================
+// ==========================================
 
 app.use("/api", (req, res) => {
   res.status(404).json({
@@ -774,28 +820,37 @@ app.use("/api", (req, res) => {
   });
 });
 
-// ======================================================
+// ==========================================
 // 20. SERVE REACT PRODUCTION BUILD
-// ======================================================
+// ==========================================
 
-const distPath = path.join(__dirname, "dist");
+const distPath = path.join(
+  __dirname,
+  "dist"
+);
 
 app.use(express.static(distPath));
 
-app.get(/.*/, (req, res) => {
-  res.sendFile(path.join(distPath, "index.html"));
+app.get(/.*/, (req, res, next) => {
+  res.sendFile(
+    path.join(distPath, "index.html"),
+    (error) => {
+      if (error) {
+        next(error);
+      }
+    }
+  );
 });
 
-// ======================================================
+// ==========================================
 // 21. GLOBAL ERROR HANDLER
-// ======================================================
+// ==========================================
 
 app.use((error, req, res, next) => {
-  console.error("[APPLICATION ERROR]", {
-    code: error.code || "UNKNOWN_ERROR",
-    method: req.method,
-    path: req.path,
-  });
+  console.error(
+    "[APPLICATION ERROR]",
+    error.code || error.name
+  );
 
   if (res.headersSent) {
     return next(error);
@@ -809,18 +864,24 @@ app.use((error, req, res, next) => {
   });
 });
 
-// ======================================================
+// ==========================================
 // 22. DATABASE INITIALIZATION
-// ======================================================
+// ==========================================
 
 async function initializeDatabase() {
-  console.log("[DATABASE] Testing MySQL connection...");
+  console.log(
+    "[DATABASE] Testing MySQL connection..."
+  );
 
   await db.query("SELECT 1");
 
-  console.log("[DATABASE] MySQL connected successfully.");
+  console.log(
+    "[DATABASE] MySQL connected successfully."
+  );
 
-  console.log("[DATABASE] Creating products table...");
+  console.log(
+    "[DATABASE] Creating products table..."
+  );
 
   await db.query(`
     CREATE TABLE IF NOT EXISTS products (
@@ -835,9 +896,13 @@ async function initializeDatabase() {
     )
   `);
 
-  console.log("[DATABASE] Products table ready.");
+  console.log(
+    "[DATABASE] Products table ready."
+  );
 
-  console.log("[DATABASE] Creating enquiries table...");
+  console.log(
+    "[DATABASE] Creating enquiries table..."
+  );
 
   await db.query(`
     CREATE TABLE IF NOT EXISTS enquiries (
@@ -854,26 +919,40 @@ async function initializeDatabase() {
     )
   `);
 
-  console.log("[DATABASE] Enquiries table ready.");
+  console.log(
+    "[DATABASE] Enquiries table ready."
+  );
 
   // Import initial products if enabled.
 
   if (process.env.SEED_PRODUCTS === "true") {
-    console.log("[DATABASE] Importing initial products...");
+    console.log(
+      "[DATABASE] Importing initial products..."
+    );
 
     const seedProducts = require("./seed.json");
 
     for (const item of seedProducts) {
       await db.execute(
         `INSERT IGNORE INTO products
-        (slug, name, category, short, description, features, image)
+        (
+          slug,
+          name,
+          category,
+          short,
+          description,
+          features,
+          image
+        )
         VALUES (?, ?, ?, ?, ?, ?, ?)`,
 
         product(item)
       );
     }
 
-    console.log("[DATABASE] Product seeding completed.");
+    console.log(
+      "[DATABASE] Product seeding completed."
+    );
   }
 
   const [rows] = await db.query(
@@ -886,31 +965,56 @@ async function initializeDatabase() {
   );
 }
 
-// ======================================================
+// ==========================================
 // 23. SERVER STARTUP
-// ======================================================
+// ==========================================
 
 let server;
 
 async function start() {
-  console.log("[STARTUP] Initializing application...");
+  console.log(
+    "[STARTUP] Initializing application..."
+  );
 
   await initializeDatabase();
 
-  const port = Number(process.env.PORT || 5001);
+  const port = Number(
+    process.env.PORT || 5001
+  );
 
-  server = app.listen(port, "0.0.0.0", () => {
-    console.log("========================================");
-    console.log("RELIANCE ELECTRONICS SERVER STARTED");
-    console.log("========================================");
-    console.log("Environment:", process.env.NODE_ENV || "development");
-    console.log("Server port:", port);
-    console.log("Database: CONNECTED");
-    console.log("Admin configuration: READY");
-    console.log("Health endpoint: /api/health");
-    console.log("Products endpoint: /api/products");
-    console.log("========================================");
-  });
+  if (
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65535
+  ) {
+    throw Object.assign(
+      new Error("Invalid server port"),
+      { code: "INVALID_PORT" }
+    );
+  }
+
+  server = app.listen(
+    port,
+    "0.0.0.0",
+    () => {
+      console.log("========================================");
+      console.log("RELIANCE ELECTRONICS SERVER STARTED");
+      console.log("========================================");
+
+      console.log(
+        "Environment:",
+        process.env.NODE_ENV || "development"
+      );
+
+      console.log("Server port:", port);
+      console.log("Database: CONNECTED");
+      console.log("Admin configuration: READY");
+      console.log("Health endpoint: /api/health");
+      console.log("Products endpoint: /api/products");
+
+      console.log("========================================");
+    }
+  );
 
   server.on("error", (error) => {
     console.error(
@@ -922,18 +1026,22 @@ async function start() {
   });
 }
 
-// ======================================================
+// ==========================================
 // 24. GRACEFUL SHUTDOWN
-// ======================================================
+// ==========================================
 
 let shuttingDown = false;
 
 async function shutdown(signal) {
-  if (shuttingDown) return;
+  if (shuttingDown) {
+    return;
+  }
 
   shuttingDown = true;
 
-  console.log(`[SHUTDOWN] Received ${signal}`);
+  console.log(
+    `[SHUTDOWN] Received ${signal}`
+  );
 
   const timeout = setTimeout(() => {
     process.exit(1);
@@ -945,30 +1053,44 @@ async function shutdown(signal) {
     if (server) {
       await new Promise((resolve, reject) => {
         server.close((error) => {
-          if (error) reject(error);
-          else resolve();
+          if (error) {
+            reject(error);
+          } else {
+            resolve();
+          }
         });
       });
     }
 
     await db.end();
 
-    console.log("[SHUTDOWN] Database connection closed.");
+    console.log(
+      "[SHUTDOWN] Database connection closed."
+    );
 
     process.exit(0);
   } catch (error) {
-    console.error("[SHUTDOWN] Shutdown failed.");
+    console.error(
+      "[SHUTDOWN] Shutdown failed."
+    );
 
     process.exit(1);
   }
 }
 
-process.on("SIGTERM", () => shutdown("SIGTERM"));
-process.on("SIGINT", () => shutdown("SIGINT"));
+process.on(
+  "SIGTERM",
+  () => shutdown("SIGTERM")
+);
 
-// ======================================================
-// 25. START APPLICATION AND HANDLE STARTUP ERRORS
-// ======================================================
+process.on(
+  "SIGINT",
+  () => shutdown("SIGINT")
+);
+
+// ==========================================
+// 25. START APPLICATION
+// ==========================================
 
 start().catch((error) => {
   console.error("========================================");
@@ -977,17 +1099,18 @@ start().catch((error) => {
 
   console.error(
     "Error code:",
-    error.code || "UNKNOWN_ERROR"
+    error.code || error.name || "UNKNOWN_ERROR"
   );
 
   switch (error.code) {
     case "ECONNREFUSED":
       console.error(
-        "MySQL server is not reachable or is refusing connections."
+        "Database server unreachable or refusing connections."
       );
       break;
 
     case "ENOTFOUND":
+    case "EAI_AGAIN":
       console.error(
         "Database hostname could not be resolved. Check DB_HOST."
       );
@@ -995,37 +1118,49 @@ start().catch((error) => {
 
     case "ETIMEDOUT":
       console.error(
-        "Database connection timed out. Check firewall and network access."
+        "Database connection timed out. Check network access."
       );
       break;
 
     case "ER_ACCESS_DENIED_ERROR":
       console.error(
-        "Check database username, password and user permissions."
+        "Check database username, password and permissions."
       );
       break;
 
     case "ER_BAD_DB_ERROR":
       console.error(
-        "The configured database does not exist. Check DB_NAME."
+        "Database does not exist. Check DB_NAME."
       );
       break;
 
-    case "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED":
+    case "ER_DBACCESS_DENIED_ERROR":
       console.error(
-        "MySQL authentication failed. Check the database TLS configuration."
+        "Database user does not have access to the configured database."
       );
       break;
 
-    case "SELF_SIGNED_CERT_IN_CHAIN":
-    case "DEPTH_ZERO_SELF_SIGNED_CERT":
-    case "UNABLE_TO_VERIFY_LEAF_SIGNATURE":
-    case "ERR_TLS_CERT_ALTNAME_INVALID":
+    case "ER_TABLEACCESS_DENIED_ERROR":
+      console.error(
+        "Database user does not have the required table permissions."
+      );
+      break;
+
+    case "INVALID_PORT":
+      console.error(
+        "The configured application port is invalid."
+      );
+      break;
+
+    case "MODULE_NOT_FOUND":
+      console.error(
+        "A required application file or dependency is missing."
+      );
       break;
 
     default:
       console.error(
-        "Check the database configuration, schema and dependencies."
+        "Check the managed database configuration, schema and dependencies."
       );
   }
 
