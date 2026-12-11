@@ -49,7 +49,6 @@ console.log(
 );
 
 console.log("DB_PORT:", process.env.DB_PORT || 3306);
-console.log("DB_SSL:", process.env.DB_SSL || "false");
 
 console.log("===== OPTIONAL ENVIRONMENT VARIABLES =====");
 
@@ -1018,14 +1017,10 @@ start().catch((error) => {
       );
       break;
 
-    case "HANDSHAKE_SSL_ERROR":
     case "SELF_SIGNED_CERT_IN_CHAIN":
     case "DEPTH_ZERO_SELF_SIGNED_CERT":
     case "UNABLE_TO_VERIFY_LEAF_SIGNATURE":
     case "ERR_TLS_CERT_ALTNAME_INVALID":
-      console.error(
-        "Database SSL certificate verification failed. Check DB_SSL_CA and DB_HOST."
-      );
       break;
 
     default:
